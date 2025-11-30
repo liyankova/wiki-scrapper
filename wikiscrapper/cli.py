@@ -6,12 +6,14 @@ from pathlib import Path
 
 from . import core
 
+# Re-initialize the Typer app so __main__.py can import it
 app = typer.Typer(name="wikiscrapper", help="Scrape documentation sites (compact CLI)", add_completion=False)
 console = Console()
 
-# Compact flags:
+# --- Flags Configuration ---
 OptOut = Annotated[str, typer.Option("-o", "--output", help="Output directory (default: ./llm_docs)")]
 OptDepth = Annotated[int, typer.Option("-d", "--depth", help="Depth (0=start only).")]
+# Explicitly allow user to pass a CSS selector
 OptSelector = Annotated[str, typer.Option("-s", "--selector", help="CSS selector (comma-separated). If omitted, auto-detect.)")]
 OptFormat = Annotated[str, typer.Option("-f", "--format", help="Output format: md or txt")]
 OptJs = Annotated[bool, typer.Option("-j", "--js", help="Enable JS render (Playwright, opt-in)")]
@@ -19,8 +21,7 @@ OptFresh = Annotated[bool, typer.Option("-F", "--fresh", help="Ignore existing c
 OptQuiet = Annotated[bool, typer.Option("-q", "--quiet", help="Quiet mode (compact progress)")]
 OptVerbose = Annotated[bool, typer.Option("-v", "--verbose", help="Verbose mode (show saved paths and warnings)")]
 OptMode = Annotated[str, typer.Option("--mode", help="Preset mode: 'docs' (default) or 'site')")]
-# Hidden/opt-in: ignore robots.txt (use responsibly). Not documented in README.
-OptNoRobots = Annotated[bool, typer.Option("--no-robots", help="Ignore robots.txt (use responsibly).")]  # hidden gem (opt-in)
+OptNoRobots = Annotated[bool, typer.Option("--no-robots", help="Ignore robots.txt (use responsibly).")]
 
 @app.command()
 def run(
@@ -40,9 +41,11 @@ def run(
     no_robots: OptNoRobots = False,
 ):
     """
-    Compact CLI: fewer flags. Example:
-      wikiscrapper run https://example.com/docs -s "article,.content" -d 1 -o ./out -v
+    Runs the scraper. 
+    Example: python -m wikiscrapper https://gsap.com/docs --selector "article"
     """
+    
+    # 1. Input Validation
     if file_format not in ("md", "txt"):
         console.print("[red]--format must be 'md' or 'txt'[/red]")
         raise typer.Exit(1)
@@ -55,21 +58,21 @@ def run(
     out_path = Path(output).expanduser().resolve()
     out_path.mkdir(parents=True, exist_ok=True)
 
-    # mode presets
     if mode not in ("docs", "site"):
         console.print(f"[yellow]Unknown mode '{mode}', defaulting to 'docs'[/yellow]")
         mode = "docs"
 
-    # Show compact startup summary
-    console.print(f"--- [green]WikiScrapper v2[/green] ---")
+    # 2. User Feedback
+    console.print(f"--- [green]WikiScrapper v2 (LLM-Optimized)[/green] ---")
     console.print(f"URL: {url}  Mode: {mode}  Out: {out_path}")
     console.print(f"Selector: {selector or '(auto)'}  Depth: {depth}  Format: {file_format}  JS: {js}")
-    console.print(f"Fresh: {fresh}  Checkpoint: {checkpoint}  Quiet: {quiet}  Verbose: {verbose}")
-    # Keep the no-robots flag output minimal (hidden gem). Only warn if set.
+    
     if no_robots:
-        console.print("[yellow]Warning: running with --no-robots (ignoring robots.txt). Use responsibly.[/yellow]")
+        console.print("[yellow]Warning: running with --no-robots (ignoring robots.txt).[/yellow]")
     console.print("-----------------------------")
 
+    # 3. Execute Core Logic
+    # Ensure we pass all CLI arguments to the core function
     core.run_scrape(
         start_url=url,
         output_dir=str(out_path),
@@ -87,3 +90,8 @@ def run(
         verbose=verbose,
         no_robots=no_robots,
     )
+
+# This block is not strictly necessary if using __main__.py, 
+# but good for standalone testing of this file.
+if __name__ == "__main__":
+    app()

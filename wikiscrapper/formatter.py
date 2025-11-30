@@ -1,43 +1,58 @@
+from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 from markdownify import markdownify as md
-import re
-from datetime import datetime
 
-def clean_soup(soup):
-    # Remove script, style, nav, footer, noscript tags
-    for tag in soup(["script", "style", "noscript", "header", "footer", "aside", "form", "svg"]):
+def format_content_for_llm(html_content: str, base_url: str) -> str:
+    """
+    Converts HTML to clean Markdown, removing navbars, footers, and UI noise.
+    """
+    if not html_content:
+        return ""
+
+    soup = BeautifulSoup(html_content, "html.parser")
+
+    # 1. AGGRESSIVE CLEANING
+    # Remove tags that are useless for LLM context
+    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "iframe", "svg", "noscript", "form", "button"]):
         tag.decompose()
-    # Optionally remove elements with "hidden" or aria-hidden
-    for tag in soup.select("[hidden], [aria-hidden='true']"):
-        tag.decompose()
-    return soup
 
-def html_to_markdown(soup) -> str:
-    """
-    Convert a BeautifulSoup object (content area) to Markdown string.
-    """
-    clean = clean_soup(soup)
-    # Convert selected node's HTML to markdown
-    html = str(clean)
-    md_text = md(html, heading_style="ATX")
-    # Normalize whitespace & blank lines
-    md_text = re.sub(r'\n{3,}', '\n\n', md_text).strip()
-    return md_text
+    # Remove elements by common UI class names (Bootstrap, Tailwind, etc.)
+    noisy_classes = [
+        "sidebar", "navbar", "menu", "cookie-consent", "ad-banner", 
+        "pagination", "breadcrumbs", "social-share", "toc"
+    ]
+    for cls in noisy_classes:
+        for tag in soup.select(f".{cls}, [id*='{cls}']"):
+            tag.decompose()
 
-def html_to_text(soup) -> str:
-    """
-    Convert a BeautifulSoup object to plain text while preserving paragraphs and code blocks.
-    """
-    clean = clean_soup(soup)
-    # Replace code/pre with fenced blocks
-    for pre in clean.find_all(["pre", "code"]):
-        text = pre.get_text()
-        pre.replace_with("\n```\n" + text.strip() + "\n```\n")
-    text = clean.get_text(separator="\n\n", strip=True)
-    text = re.sub(r'\n{3,}', '\n\n', text).strip()
-    return text
+    # 2. FIX LINKS (Make them absolute)
+    for a in soup.find_all("a", href=True):
+        try:
+            a["href"] = urljoin(base_url, a["href"])
+        except:
+            continue
 
-def make_frontmatter(url: str, title: str, selector: str):
-    now = datetime.utcnow().isoformat() + "Z"
-    fm = f"---\nsource_url: \"{url}\"\ntitle: \"{title}\"\ncrawl_date: \"{now}\"\nselector: \"{selector}\"\n---\n\n"
-    return fm
+    for img in soup.find_all("img", src=True):
+        try:
+            img["src"] = urljoin(base_url, img["src"])
+        except:
+            continue
+
+    # 3. CONVERT TO MARKDOWN
+    # We remove 'a' tags from stripping so links are preserved, 
+    # but strip images if you want text-only (optional).
+    # heading_style="ATX" gives us standard # headers.
+    markdown_text = md(str(soup), heading_style="ATX")
+
+    # Post-processing cleanup (remove excessive newlines)
+    import re
+    markdown_text = re.sub(r'\n{3,}', '\n\n', markdown_text)
+    
+    return markdown_text.strip()
+
+# Maintain backward compatibility if other files import these (optional)
+def html_to_markdown(element):
+    return md(str(element), heading_style="ATX")
+
+def html_to_text(element):
+    return element.get_text(separator="\n", strip=True)
