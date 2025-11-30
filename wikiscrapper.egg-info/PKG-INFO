@@ -16,24 +16,20 @@ Requires-Dist: lxml
 
 # WikiScrapper
 
-WikiScrapper is a CLI tool to scrape documentation and wiki pages and convert them into clean .txt or .md files suitable for LLM context.
-no AI things here, this scrape just work without any weird API outthere
-feed that wiki you scrape and feed it to your dumb AI
+A specialized CLI tool designed to scrape documentation wikis, clean up the "noise" (navbars, footers, sidebars), and convert them into high-quality Markdown files suitable for ingestion by Large Language Models (LLMs) or tools like **Repomix**.
+then feed that wiki you've scraped to feed into your dumb AI
 
-## What's it do?
+## Key Features
 
-- Crawls a site starting from any URL.
-- Saves content as clean .txt or .md files.
-- Keeps the original site's folder structure (so .../guides/auth becomes output_dir/guides/auth.md).
+- **LLM-Optimized Output**: Strips HTML clutter and injects metadata headers (source URL, domain) into every file to reduce hallucinations.
+- **Smart Selectors**: Allows targeting specific content areas (e.g., `article`, `main`) to save tokens.
+- **JavaScript Rendering**: Optional Playwright integration to scrape SPAs (React, Vue, Docusaurus) that require JS to load content.
+- **Resumable**: Automatically saves checkpoints. If the process is interrupted, simply run the command again to resume.
 - Polite by default: adds a delay so you don't get IP-banned.
-- Stamps each file with metadata (Source URL, date, etc.) so you (and your LLM) know where it came from.
-
-### Big improvement refactor focuses on:
 - Respecting robots.txt
 - Robust network behavior (retries, timeouts)
 - URL normalization & deduplication
 - Safe file path generation
-- Cleaner Markdown/Text output with YAML frontmatter
 - Checkpointing for resume
 - Optional JS-render mode using Playwright (opt-in)
 
@@ -52,7 +48,7 @@ cd wikiscrapper
 # only for macOS/linux with bash and zsh, other than that make sure to browse how to do
 python -m venv venv
 source venv/bin/activate
-pip install -e .
+pip install -e . # or pip install -r requirement.txt
 ```
 
 3. (Optional) If you plan to use JS-render mode, install Playwright browsers:
@@ -61,40 +57,68 @@ pip install -e .
 pip install playwright
 
 # install browser binaries (required)
-playwright install
+playwright install chromium
 ```
 
-## Usage
+## Usage Guide
+
+Run the scraper using the module syntax:
 
 ```bash
-# for knowing some of option and flag
-wikiscrapper --help 
-
-wikiscrapper run START_URL -s "article,.content" -d 1 -o ./out -v
+python -m wikiscrapper [URL] [OPTIONS]
 ```
 
-Examples:
-- Auto-detect selector, compact:
-  wikiscrapper run https://wiki.example.com/es/get-started/ -o ./hypr -q
+### 1\. The "Best Practice" (Clean & Efficient)
 
-- Provide multiple selectors (fallback):
-  wikiscrapper run https://example.com/docs -s "article,main,.content" -o ~/scrapes/dank -v
+For most documentation sites, you want to grab only the main content to save tokens and remove navigation links. Use `--selector` to target the content container.
 
-- Use Playwright to render JS-heavy sites:
-  wikiscrapper run https://example-js-site --js -o ./out -v
+```bash
+# Targets <article> or <main> tags. Ideal for Docusaurus, VitePress, etc.
+python -m wikiscrapper [https://gsap.com/docs](https://gsap.com/docs) \
+  --selector ".documentation-content, article, main" \
+  --depth 2 \
+  --output ./gsap-wiki
+```
 
-- Start fresh and ignore checkpoint:
-  wikiscrapper run https://example.com -F -o ./out -v
+### 2\. Scraping Heavy Javascript Sites (SPAs)
 
-Debugging:
-- If a page doesn't match selectors, raw HTML is saved to output/debug/*.html for inspection.
-- Use -v for verbose to see per-file saved paths and debug messages.
+If the downloaded files are empty or say "You need to enable JavaScript", enable the `--js` flag. This uses a headless browser to render the page first.
 
+```bash
+# Note: Slower than standard mode, but necessary for some sites.
+python -m wikiscrapper [https://react.dev/reference/react](https://react.dev/reference/react) \
+  --js \
+  --selector "article" \
+  --output ./react-wiki
+```
 
-Note: JS rendering tests will be automatically skipped if Playwright or browser binaries are not available.
+### 3\. Resuming vs Fresh Start
+
+By default, the scraper resumes from where it left off (using `wikiscrapper-checkpoint.json`).
+
+```bash
+# Resume a stopped job (no flag needed)
+python -m wikiscrapper "https://example.com" 
+
+# Force a complete restart (deletes old checkpoint)
+python -m wikiscrapper "https://example.com" --fresh
+```
+
+## Options Reference
+
+| Flag | Short | Description |
+| :--- | :--- | :--- |
+| `--output` | `-o` | Directory to save files (default: `./llm_docs`) |
+| `--depth` | `-d` | Crawl depth (1 = current page + direct links) |
+| `--selector`| `-s` | CSS selector for content (e.g., `"article, .main"`) |
+| `--js` | `-j` | Enable Playwright JS rendering |
+| `--fresh` | `-F` | Ignore checkpoint and start over |
+| `--no-robots`| | Ignore `robots.txt` rules (Use responsibly) |
+| `--delay` | | Delay between requests in seconds (default: 1.0) |
+| `--verbose` | `-v` | Show detailed logs and skipped pages |
 
 ## Notes & Limitations
-- This tool targets static documentation pages by default. JS-heavy SPA sites may require `--js-render`.
+- This tool targets static documentation pages by default. JS-heavy SPA sites may require `--js`.
 - Playwright increases dependencies and resource usage; use only when necessary.
 - Respect site Terms-of-Service and robots.txt rules.
 
